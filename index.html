@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de certidões · Deco Labs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root{--preto:#1d1d1f;--branco:#fff;--nevoa:#f5f5f7;--cinza:#6e6e73;--azul:#0866ff;
+        --verde:#1f9d55;--amarelo:#c27c00;--vermelho:#d92d20;--linha:#e3e3e8;--raio:14px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--preto);background:var(--nevoa)}
+  .topo{display:flex;align-items:center;gap:12px;padding:20px 24px;background:var(--branco);border-bottom:1px solid var(--linha)}
+  .logo{width:32px;height:32px;border-radius:9px;background:var(--preto);display:grid;place-items:center}
+  .topo b{font-family:Figtree;font-weight:500}
+  .topo span{color:var(--cinza);font-size:14px}
+  main{max-width:1000px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-family:Figtree;font-weight:300;font-size:36px;margin:0 0 6px}
+  .sub{color:var(--cinza);margin:0 0 24px}
+  .btn{display:inline-flex;align-items:center;height:44px;padding:0 22px;border-radius:999px;border:1px solid var(--azul);
+       background:var(--azul);color:#fff;font:500 15px Inter;cursor:pointer}
+  .btn.claro{background:#fff;color:var(--azul)}
+  .acoes{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:28px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:28px}
+  .card{background:#fff;border:1px solid var(--linha);border-radius:var(--raio);padding:18px;cursor:pointer}
+  .card.ativo{outline:2px solid var(--azul)}
+  .card .n{font-family:Figtree;font-weight:300;font-size:40px;line-height:1}
+  .card .t{color:var(--cinza);font-size:14px;margin-top:6px}
+  .card.vermelho .n{color:var(--vermelho)} .card.amarelo .n{color:var(--amarelo)} .card.verde .n{color:var(--verde)}
+  .tabela{background:#fff;border:1px solid var(--linha);border-radius:var(--raio);overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--linha);white-space:nowrap}
+  th{color:var(--cinza);font-weight:500;font-size:13px}
+  tr:last-child td{border-bottom:0}
+  .selo{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:500}
+  .s-VENCIDA{background:#fde8e6;color:var(--vermelho)} .s-VENCE{background:#fdf1dc;color:var(--amarelo)}
+  .s-EM{background:#e3f4ea;color:var(--verde)} .s-FALTA{background:var(--nevoa);color:var(--cinza)}
+  .aviso{font-size:13px;color:var(--cinza);margin-top:18px}
+  .vazio{padding:28px;text-align:center;color:var(--cinza)}
+</style>
+</head>
+<body>
+<div class="topo">
+  <div class="logo"><svg width="20" height="10" viewBox="0 0 20 10"><path d="M1 5 Q5.5 0 10 5 T19 5" fill="none" stroke="#0866ff" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+  <b>Deco Labs</b><span>· Painel de certidões</span>
+</div>
+<main>
+  <h1>Certidões dos fornecedores</h1>
+  <p class="sub" id="hoje"></p>
+
+  <div class="acoes">
+    <label class="btn">Abrir minha planilha<input type="file" id="arquivo" accept=".xlsx,.xls" hidden></label>
+    <button class="btn claro" id="exemplo">Ver com dados de exemplo</button>
+  </div>
+
+  <div class="cards" id="cards"></div>
+  <div class="tabela" id="tabela"><div class="vazio">Clique em "Abrir minha planilha" e escolha o arquivo controle_certidoes.xlsx.</div></div>
+  <p class="aviso">🔒 A planilha é lida só no seu computador. Nenhum dado sai dele nem vai para a internet.</p>
+</main>
+<script>
+const DIA = 86400000;
+const hoje = new Date(); hoje.setHours(0,0,0,0);
+document.getElementById('hoje').textContent = 'Hoje: ' + hoje.toLocaleDateString('pt-BR') + ' · aviso com 30 dias de antecedência';
+let linhas = [], filtro = null;
+
+function situacao(validade){
+  if(!validade) return {txt:'FALTA A DATA', cls:'FALTA', dias:null};
+  const d = Math.round((validade - hoje)/DIA);
+  if(d < 0) return {txt:'VENCIDA', cls:'VENCIDA', dias:d};
+  if(d <= 30) return {txt:'VENCE EM ATÉ 30 DIAS', cls:'VENCE', dias:d};
+  return {txt:'EM DIA', cls:'EM', dias:d};
+}
+function paraData(v){
+  if(typeof v === 'number'){ const c=XLSX.SSF.parse_date_code(v); return new Date(c.y, c.m-1, c.d); }
+  if(v instanceof Date) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  if(typeof v === 'string'){ const m=v.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if(m) return new Date(+m[3], m[2]-1, +m[1]); }
+  return null;
+}
+function carregar(lista){
+  linhas = lista.filter(r => r.fornecedor).map(r => ({...r, ...situacao(r.validade)}));
+  linhas.sort((a,b) => (a.dias ?? 1e9) - (b.dias ?? 1e9));
+  filtro = null; desenhar();
+}
+function desenhar(){
+  const grupos = [['VENCIDA','Vencidas','vermelho'],['VENCE','Vencem em até 30 dias','amarelo'],['EM','Em dia','verde'],['FALTA','Sem data de validade','']];
+  document.getElementById('cards').innerHTML = grupos.map(([c,t,cor]) =>
+    `<div class="card ${cor} ${filtro===c?'ativo':''}" data-c="${c}"><div class="n">${linhas.filter(l=>l.cls===c).length}</div><div class="t">${t}</div></div>`).join('');
+  document.querySelectorAll('.card').forEach(el => el.onclick = () => { filtro = filtro===el.dataset.c ? null : el.dataset.c; desenhar(); });
+  const ver = linhas.filter(l => !filtro || l.cls===filtro);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  document.getElementById('tabela').innerHTML = ver.length ? `<table><thead><tr><th>Fornecedor</th><th>Contrato</th><th>Certidão</th><th>Vence em</th><th>Dias</th><th>Situação</th><th>Responsável</th></tr></thead><tbody>${
+    ver.map(l => `<tr><td>${esc(l.fornecedor)}</td><td>${esc(l.contrato)}</td><td>${esc(l.tipo)}</td><td>${l.validade?l.validade.toLocaleDateString('pt-BR'):'—'}</td><td>${l.dias ?? '—'}</td><td><span class="selo s-${l.cls}">${l.txt}</span></td><td>${esc(l.resp)}</td></tr>`).join('')
+  }</tbody></table>` : '<div class="vazio">Nada aqui.</div>';
+}
+document.getElementById('arquivo').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  const wb = XLSX.read(await f.arrayBuffer());
+  const aba = wb.Sheets['Certidões'] || wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(aba, {header:1, raw:true});
+  carregar(rows.slice(1).map(r => ({fornecedor:r[0], contrato:r[2], tipo:r[3], validade:paraData(r[6]), resp:r[9]})));
+};
+document.getElementById('exemplo').onclick = () => {
+  const d = n => new Date(hoje.getTime() + n*DIA);
+  carregar([
+    {fornecedor:'Fornecedor A Ltda', contrato:'001/2026', tipo:'CND Federal (Receita/PGFN)', validade:d(-9), resp:'Ana'},
+    {fornecedor:'Fornecedor A Ltda', contrato:'001/2026', tipo:'CRF FGTS (Caixa)', validade:d(12), resp:'Ana'},
+    {fornecedor:'Fornecedor B S.A.', contrato:'002/2026', tipo:'CNDT Trabalhista (TST)', validade:d(150), resp:'Carlos'},
+    {fornecedor:'Fornecedor C ME', contrato:'003/2026', tipo:'CND Municipal (Belém)', validade:d(25), resp:'Carlos'},
+    {fornecedor:'Fornecedor C ME', contrato:'003/2026', tipo:'CND Estadual (SEFA-PA)', validade:null, resp:''},
+  ]);
+};
+</script>
+</body>
+</html>
